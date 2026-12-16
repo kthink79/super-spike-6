@@ -581,6 +581,7 @@ html,body{margin:0}
     <button type="button" id="modeChip" class="chip mode">연습 · 보통</button>
     <button type="button" id="teamChip" class="chip">👥 팀</button>
     <button type="button" id="cam-btn" class="chip" title="시점 전환 (C)">🎥 방송</button>
+    <button type="button" id="pause-btn" class="chip" title="일시정지 (P)">⏸ 일시정지</button> <!-- [패치9] 일시정지 버튼 -->
     <span id="walletChip" class="chip wallet">⚡0 · 🪙0</span>
     <span id="oppChip" class="chip opp">vs 연습 상대</span>
   </div>
@@ -640,12 +641,12 @@ html,body{margin:0}
   <div id="console">
     <div id="pad-left">
       <div id="tactics" role="group" aria-label="전술 선택">
-        <button type="button" class="t-card" data-tactic="quick"><span class="name">⚡ 속공</span></button>
-        <button type="button" class="t-card" data-tactic="open"><span class="name">🙌 오픈</span></button>
-        <button type="button" class="t-card" data-tactic="back"><span class="name">🔥 백어택</span></button>
-        <button type="button" class="t-card" data-tactic="fake"><span class="name">🎭 페이크</span></button>
-        <button type="button" class="t-card" data-tactic="delay"><span class="name">⏱ 시간차</span></button>
-        <button type="button" class="t-card" data-tactic="move"><span class="name">🏃 이동</span></button>
+        <button type="button" class="t-card" data-tactic="quick"><span class="name">⚡ 속공</span><span class="note">좋은 리시브 필요</span></button>
+        <button type="button" class="t-card" data-tactic="open"><span class="name">🙌 오픈</span><span class="note">언제나 가능</span></button>
+        <button type="button" class="t-card" data-tactic="back"><span class="name">🔥 백어택</span><span class="note">후위 강타</span></button>
+        <button type="button" class="t-card" data-tactic="fake"><span class="name">🎭 페이크</span><span class="note">블로커 속이기</span></button>
+        <button type="button" class="t-card" data-tactic="delay"><span class="name">⏱ 시간차</span><span class="note">좋은 리시브 필요</span></button>
+        <button type="button" class="t-card" data-tactic="move"><span class="name">🏃 이동</span><span class="note">좋은 리시브 필요</span></button>
         <button type="button" class="t-card auto selected" data-tactic="auto" title="AI가 전술만 골라줍니다 — 서브·수비·블로킹·공격 타이밍은 직접 탭"><span class="name">🤖 자동</span><span class="note">전술만</span></button>
       </div>
       <div id="aimbar" role="group" aria-label="공격 코스">
@@ -1177,15 +1178,17 @@ function loadDirState() {
 }
 loadDirState();
 /* 코스를 월드 좌표로 — kind 'receive' 는 내 코트(세터 존), 그 외는 상대 코트 */
-function dirAimPoint(hitSide, kind) {
-  const lane = DIRSTATE.lane, dep = DIRSTATE.depth;
+function dirAimPoint(hitSide, kind, laneOpt, depthOpt) {
+  /* [패치6] laneOpt/depthOpt가 있으면 토스 시점에 확정된 코스를 쓴다 */
+  const lane = laneOpt == null ? DIRSTATE.lane : laneOpt;
+  const dep = depthOpt == null ? DIRSTATE.depth : depthOpt;
   if (kind === 'receive') {
     return { x: laneWorldX(hitSide, lane), z: courtSign(hitSide) * (dep ? 2.55 : 1.55), lane, depth: dep };
   }
   const [x, z] = mir(hitSide, LANE_X[lane], -DEPTH_Z[dep]);
   return { x, z, lane, depth: dep };
 }
-function courseKo() { return `${LANE_KO[DIRSTATE.lane]}·${DEPTH_KO[DIRSTATE.depth]}`; }
+function courseKo(lane, depth) { return `${LANE_KO[lane == null ? DIRSTATE.lane : lane]}·${DEPTH_KO[depth == null ? DIRSTATE.depth : depth]}`; }
 /* 로컬 x ↔ 월드 x : mir(side,x,z) 가 side=1 에서 x를 뒤집는다 */
 function localXOf(p, side) { return p.homeX * courtSign(side); }
 
@@ -2140,13 +2143,21 @@ const ballShadow = { scale: { setScalar() {} }, position: { set() {} }, material
 const TRAIL_N = 22;
 const trailPos = new Float32Array(TRAIL_N * 3);
 const trailCol = new Float32Array(TRAIL_N * 3);
-let trailHead = 0, trailLife = 0;
+let trailHead = 0, trailLife = 0, trailAcc = 0;   /* [패치10] 트레일 시간 샘플링 누적 */
 let trailHot = 0;                 /* 강타·강서브 직후 1 — 공 궤적이 불꽃색으로 달아오른다 */
 
 /* 낙하 지점 링 · 가이드 */
 const landRing  = { visible: false, x: 0, z: 0, pulse: 1 };
 const landRing2 = { visible: false, x: 0, z: 0, pulse: 1 };
 const guide     = { visible: false, x: 0, z: 0, len: 0, ang: 0, opacity: 0.3 };
+/* [패치6] 코스 착지 마커 — 공격·서브 직후 1초간 목표 지점과 적중 여부를 보여준다 */
+const courseMark = { t: 0, x: 0, z: 0, hit: true };
+function showCourseMark(tx, tz, aimX, aimZ) {
+  courseMark.x = tx; courseMark.z = tz; courseMark.t = 1.0;
+  const d = Math.hypot(tx - aimX, tz - aimZ);
+  courseMark.hit = d <= 1.0;
+  return courseMark.hit ? '🎯 코스 적중' : '코스 빗나감';
+}
 
 /* 임팩트 FX */
 const fxRing = [];
@@ -2187,13 +2198,26 @@ function drawBall() {
   const A = project(ball.pos, P0);
   if (!A.ok) return;
   const r = Math.max(2, BALL_R2 * A.s);
+  /* [패치1] 착지 그림자 상시 표시 — 공 높이와 무관하게 낙하 위치를 읽을 수 있게 */
+  const sh = project(new V3(ball.pos.x, 0.02, ball.pos.z), P1);
+  if (sh.ok) {
+    const shR = Math.max(3, BALL_R2 * 1.25 * sh.s);
+    const shA = clamp(0.42 - ball.pos.y * 0.055, 0.10, 0.42);
+    ctx.save();
+    ctx.fillStyle = 'rgba(6,12,20,' + shA.toFixed(3) + ')';
+    ctx.beginPath(); ctx.ellipse(sh.x, sh.y, shR, shR * 0.42, 0, 6.2832); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,' + (shA * 0.55).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(0.8, shR * 0.10);
+    ctx.beginPath(); ctx.ellipse(sh.x, sh.y, shR, shR * 0.42, 0, 0, 6.2832); ctx.stroke();
+    ctx.restore();
+  }
   // 글로우 — 바깥 번짐 + 중심 열기 (공이 또렷하게 떠 보이게)
-  const gl = ctx.createRadialGradient(A.x, A.y, r * 0.2, A.x, A.y, r * 2.9);
+  const gl = ctx.createRadialGradient(A.x, A.y, r * 0.2, A.x, A.y, r * 2.2); /* [패치1] 글로우 축소 — 공 본체가 먼저 보이게 */
   gl.addColorStop(0, 'rgba(210,240,255,0.42)');
   gl.addColorStop(0.28, 'rgba(170,225,255,0.18)');
   gl.addColorStop(1, 'rgba(140,200,255,0)');
   ctx.fillStyle = gl;
-  ctx.beginPath(); ctx.arc(A.x, A.y, r * 2.9, 0, 6.2832); ctx.fill();
+  ctx.beginPath(); ctx.arc(A.x, A.y, r * 2.2, 0, 6.2832); ctx.fill();
   // 패널
   ctx.save();
   ctx.beginPath(); ctx.arc(A.x, A.y, r, 0, 6.2832); ctx.clip();
@@ -2225,6 +2249,10 @@ function drawBall() {
   g.addColorStop(1, 'rgba(0,0,0,0.42)');
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(A.x, A.y, r, 0, 6.2832); ctx.fill();
+  /* [패치1] 어두운 외곽선 — 코트 라인·바닥 글자와 겹쳐도 공이 분리돼 보인다 */
+  ctx.strokeStyle = 'rgba(8,16,28,0.88)';
+  ctx.lineWidth = Math.max(1.2, r * 0.17);
+  ctx.beginPath(); ctx.arc(A.x, A.y, r * 0.97, 0, 6.2832); ctx.stroke();
   /* 테두리 하이라이트 — 배경과 분리되는 림 */
   ctx.strokeStyle = 'rgba(226,244,255,0.5)';
   ctx.lineWidth = Math.max(0.6, r * 0.09);
@@ -2232,13 +2260,13 @@ function drawBall() {
   // 속도선
   const spd = Math.hypot(ball.vel.x, ball.vel.y, ball.vel.z);
   if (spd > 8) {
-    const tail = project(new V3(ball.pos.x - ball.vel.x * 0.045, ball.pos.y - ball.vel.y * 0.045, ball.pos.z - ball.vel.z * 0.045), P1);
+    const tail = project(new V3(ball.pos.x - ball.vel.x * 0.034, ball.pos.y - ball.vel.y * 0.034, ball.pos.z - ball.vel.z * 0.034), P1); /* [패치1] 속도선 짧게 */
     if (tail.ok) {
       const hot = clamp01(trailHot);
       const n = 3 + (hot > 0.4 ? 2 : 0);
       for (let i = 0; i < n; i++) {
         const off = (i - (n - 1) / 2) * r * 0.55;
-        ctx.globalAlpha = 0.14 + Math.min(0.36, spd / 60) + 0.12 * hot;
+        ctx.globalAlpha = 0.08 + Math.min(0.22, spd / 90) + 0.08 * hot; /* [패치1] 속도선 알파 상한 축소 */
         ctx.strokeStyle = hot > 0.4 ? (i % 2 ? '#ffd9a0' : '#fff3d0') : '#dff4ff';
         ctx.lineWidth = Math.max(0.8, r * (hot > 0.4 ? 0.34 : 0.28));
         ctx.beginPath();
@@ -2258,20 +2286,20 @@ function drawTrail() {
   /* 강타 직후엔 궤적이 불꽃색(주황)으로 달아오르고, 그 외엔 하늘색 바람 자락 */
   const or = Math.round(70 + 185 * hot), og = Math.round(170 - 34 * hot), ob = Math.round(255 - 214 * hot);
   const core = hot > 0.5 ? '255,247,220' : '205,242,255';
-  for (let i = 0; i < TRAIL_N - 1; i++) {
+  for (let i = 0; i < Math.min(12, TRAIL_N - 1); i++) { /* [패치1] 잔상은 공 뒤쪽 최근 12점만 — 짧고 굵게 */
     const i0 = ((trailHead - i + TRAIL_N) % TRAIL_N) * 3;
     const i1 = ((trailHead - i - 1 + TRAIL_N) % TRAIL_N) * 3;
     const a = new V3(trailPos[i0], trailPos[i0 + 1], trailPos[i0 + 2]);
     const b = new V3(trailPos[i1], trailPos[i1 + 1], trailPos[i1 + 2]);
     if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z) > 3) continue;
-    const k = (1 - i / TRAIL_N) * f;
+    const k = (1 - i / 12) * f;
     if (hot > 0.2) {
       /* 뜨거운 잔상 — 넓게 번지는 열기 */
       line3(a, b, 0.46 * k + 0.10, 'rgba(255,150,58,' + (k * 0.055 * hot).toFixed(3) + ')');
     }
-    line3(a, b, (0.20 + 0.14 * hot) * k + 0.05,
-      'rgba(' + or + ',' + og + ',' + ob + ',' + (k * (0.10 + 0.16 * hot)).toFixed(3) + ')');
-    line3(a, b, 0.055 * k + 0.018, 'rgba(' + core + ',' + (k * 0.80).toFixed(3) + ')');
+    line3(a, b, (0.24 + 0.14 * hot) * k + 0.06,
+      'rgba(' + or + ',' + og + ',' + ob + ',' + (k * (0.08 + 0.12 * hot)).toFixed(3) + ')');
+    line3(a, b, 0.095 * k + 0.030, 'rgba(' + core + ',' + (k * 0.52).toFixed(3) + ')'); /* [패치1] 굵은 코어·낮은 알파 */
   }
 }
 
@@ -2285,9 +2313,7 @@ function drawFx() {
     ctx.strokeStyle = r.color;
     ctx.lineWidth = Math.min(12, Math.max(1, 0.055 * A.s));
     ctx.beginPath(); ctx.arc(A.x, A.y, rad, 0, 6.2832); ctx.stroke();
-    ctx.globalAlpha = Math.max(0, r.opacity) * 0.45;
-    ctx.lineWidth = Math.min(7, Math.max(0.8, 0.022 * A.s));
-    ctx.beginPath(); ctx.arc(A.x, A.y, rad * 1.55, 0, 6.2832); ctx.stroke();
+    /* [패치1] 두 번째 동심원 제거 — 파문은 접점 순간 링 1개만 */
     /* 타격 순간 흰 섬광 코어 */
     if (r.life > 0.70) {
       const fa = (r.life - 0.70) / 0.30;
@@ -2304,8 +2330,7 @@ function drawFx() {
   /* 바닥 충격파 링 — 임팩트 지점에서 퍼지는 물결 */
   if (fxWave.life > 0) {
     const u = 1 - fxWave.life;
-    groundRing(fxWave.x, fxWave.z, 0.30 + u * 1.5, 0.075 * (1 - u * 0.6), fxWave.color, 0.34 * fxWave.life, 22);
-    groundRing(fxWave.x, fxWave.z, 0.18 + u * 0.95, 0.05 * (1 - u * 0.6), '#ffffff', 0.26 * fxWave.life, 18);
+    groundRing(fxWave.x, fxWave.z, 0.30 + u * 1.5, 0.075 * (1 - u * 0.6), fxWave.color, 0.30 * fxWave.life, 22); /* [패치1] 바닥 파문 링 1개로 축소 */
   }
   if (fxLife > 0) {
     const a = Math.max(0, fxLife);
@@ -2326,6 +2351,15 @@ function drawFx() {
 }
 
 function drawCourtMarkers() {
+  /* [패치6] 코스 착지 마커 (적중=라임, 빗나감=빨강) */
+  if (courseMark.t > 0) {
+    const col = courseMark.hit ? '#b6ff3d' : '#ff5a5a';
+    const a = clamp(courseMark.t, 0, 1);
+    groundRing(courseMark.x, courseMark.z, 0.55, 0.09, col, 0.9 * a, 24);
+    groundRing(courseMark.x, courseMark.z, 0.20, 0.06, '#ffffff', 0.7 * a, 18);
+    line3(new V3(courseMark.x - 0.8, 0.03, courseMark.z), new V3(courseMark.x + 0.8, 0.03, courseMark.z), 0.035, col);
+    line3(new V3(courseMark.x, 0.03, courseMark.z - 0.8), new V3(courseMark.x, 0.03, courseMark.z + 0.8), 0.035, col);
+  }
   if (landRing.visible) {
     groundRing(landRing.x, landRing.z, 0.40 * landRing.pulse, 0.10, '#4fd2ff', 0.9, 24);
     groundRing(landRing.x, landRing.z, 0.17 * landRing.pulse, 0.06, '#ffffff', 0.6, 20);
@@ -3130,7 +3164,7 @@ function sprFrame(pose, back, p) {
     case 'appr':  f = famCut('appr', app, back); break;
     case 'set':   f = back ? 'setBk' : SPR_VAR[app].set; break;
     case 'blk':   f = back ? 'blkBk'
-        : ((p && p.pose === 'block' && p.jumping && p.poseT > 0.06) ? 'blkT' : SPR_VAR[app].blk);
+        : ((p && p.pose === 'block' && p.jumping && p.poseT > 0.20 && p.poseT < 0.54) ? 'blkT' : SPR_VAR[app].blk); /* [패치5] blkT는 점프 정점 구간만 */
       break;
     case 'srv':   f = back ? 'srvBk' : famCut('srv', app, false); break;
     case 'srvx':  f = back ? 'srvBk' : 'srvA'; break;
@@ -3140,8 +3174,8 @@ function sprFrame(pose, back, p) {
       const post = (p && p.hitT != null) ? game.t - p.hitT : 99;
       const preHit = !!(p && game.plan && game.plan.kind === 'attack' && game.plan.pid === p.id &&
         game.plan.side === p.team && game.t <= game.plan.T + 0.03);
-      if (post >= 0 && post < 0.12) f = 'spkH';
-      else if (post >= 0 && post < 0.40) f = 'spkB';
+      if (post >= 0 && post < 0.18) f = 'spkH'; /* [패치5] 타격 프레임 표시 연장 — 페이드에 묻히지 않게 */
+      else if (post >= 0 && post < 0.46) f = 'spkB';
       else if (preHit && p.jumping) f = 'spkP';
       else f = 'spkA';
       break;
@@ -3430,7 +3464,8 @@ function drawPlayer(p, isSelected) {
   const st = p._fr || (p._fr = { cur: key, prev: key, t0: -9, prevH: hpx });
   if (st.cur !== key) { st.prev = st.cur; st.prevH = st.curH || hpx; st.cur = key; st.t0 = now; }
   st.curH = hpx;
-  const k = clamp((now - st.t0) / SPR_FADE, 0, 1);
+  const fadeDur = (key === 'spkH' || key === 'blkT') ? 0.06 : SPR_FADE; /* [패치5] 타격·블록 정점 프레임은 빠른 페이드 */
+  const k = clamp((now - st.t0) / fadeDur, 0, 1);
 
   /* 빠른 이동 잔상 */
   if (speed > 4.4 && (p.pose === 'idle' || p.pose === 'ready' || p.pose === 'approach')) {
@@ -4456,7 +4491,7 @@ function awardPoint(winner, reason) {
   clearPlan();
   ball.live = false;
   game.phase = 'point_wait';
-  game.timer = 1.55;
+  game.timer = 3.2;   /* [패치9] 득점 후 다음 랠리까지 유예 (액션 탭으로 건너뛰기 가능) */
   landRing.visible = landRing2.visible = false;
   guide.visible = false;
   if (winner === 0) {
@@ -4551,7 +4586,7 @@ function prepareServe() {
   } else {
     say('상대 팀 서브 준비… 수비 대형을 갖추세요');
     $('pass-badge').textContent = '상대 서브 대기 — 낙하지점에서 탭!';
-    game.timer = 1.05;
+    game.timer = 2.2;   /* [패치9] 상대 서브 전 준비 유예 */
   }
   updateTimingBar();
   syncButtons();
@@ -4600,7 +4635,8 @@ function serveToss() {
   game.phase = 'serve_toss';
   const T = game.t + contactT;
   setPlan({ kind: 'serve', side: 0, pid: srv.id, cx: hx, cz: hz, cy: contactY, T,
-    press: null, quality: null, pressAt: T - 0.02, win: 0.16 });
+    press: null, quality: null, pressAt: T - 0.02, win: 0.16,
+    courseLane: DIRSTATE.lane, courseDepth: DIRSTATE.depth });   /* [패치6] 서브 코스도 토스 시점에 확정 */
   showTimingBar(game.plan, '서브 타격 타이밍', '공이 내려오는 황금 구간에 탭!');
   tone(430, 'sine', 0.09, 0.1);
   say('토스! 공이 최고점을 지나 내려올 때 버튼을 탭!');
@@ -4619,12 +4655,16 @@ function humanServeContact() {
   cutin(srv, 'serve');
   const from = V(ball.pos.x, Math.max(ball.pos.y, 2.35), ball.pos.z);
   /* 서브 코스 — 내가 고른 방향·깊이로 (능력치가 좋으면 더 정확하게, 사거리가 길면 더 깊게) */
-  const aim = dirAimPoint(0, 'serve');
+  const aim = dirAimPoint(0, 'serve', plan.courseLane, plan.courseDepth);
   const prec = (1 - 0.80 * ctlN) * (q === 'PERFECT' ? 0.34 : q === 'GOOD' ? 0.85 : 1.85);
   const zMax = 6.2 + 2.0 * rngN;
   const zWant = clamp(Math.abs(aim.z), 1.6, 9.0);
-  const tx = clamp(aim.x + rnd(-prec, prec), -4.15, 4.15);
-  const tz = -clamp(Math.min(zWant, zMax) + rnd(-prec * 0.55, prec * 0.55), 1.6, 9.0);
+  /* [패치6] 등급이 나쁘면 라인 밖으로 나갈 수 있다 — 코스 선택에 리스크 부여 */
+  const xLim = q === 'PERFECT' ? 4.2 : q === 'GOOD' ? 4.55 : 4.95;
+  const zLim = q === 'PERFECT' ? 8.9 : q === 'GOOD' ? 9.2 : 9.65;
+  const over = (q === 'BAD' && aim.depth === 1) ? rnd(0, 1.7) * (1 - 0.5 * ctlN) : 0;
+  const tx = clamp(aim.x + rnd(-prec, prec), -xLim, xLim);
+  const tz = -clamp(Math.min(zWant, zMax) + over + rnd(-prec * 0.55, prec * 0.55), 1.6, zLim);
   const qf = q === 'PERFECT' ? 1 : q === 'GOOD' ? 0.86 : 0.66;
   const T = fitOverNet(from, V(tx, BALL_R, tz),
     (q === 'PERFECT' ? 0.92 : q === 'GOOD' ? 1.08 : 1.28) * (1.10 - 0.26 * powN * qf));
@@ -4644,8 +4684,13 @@ function humanServeContact() {
   } else {
     trailHot = Math.max(trailHot, 0.55);
   }
-  say(q === 'PERFECT' ? `⚡ 완벽한 타이밍 — ${courseKo()} 강서브!!` : q === 'GOOD' ? `서브 성공! ${courseKo()} · 상대 리시브 시작` : '서브가 뜸했습니다 — 상대가 편하게 받습니다');
-  $('pass-badge').textContent = `서브 ${courseKo()} — 상대 공격 대비!`;
+  /* [패치6·8] 착지 마커 + 코스 적중 피드백 + 서브 속도(km/h) 표시 */
+  const markTxt = showCourseMark(tx, tz, aim.x, aim.z);
+  const kmh = Math.round(Math.hypot(ball.vel.x, ball.vel.y, ball.vel.z) * 3.6);
+  const cKo = courseKo(plan.courseLane, plan.courseDepth);
+  say((q === 'PERFECT' ? `⚡ 완벽한 타이밍 — ${cKo} 강서브!!` : q === 'GOOD' ? `서브 성공! ${cKo} · 상대 리시브 시작` : '서브가 뜸했습니다 — 상대가 편하게 받습니다')
+    + ` · ${markTxt} · ${kmh}km/h`);
+  $('pass-badge').textContent = `서브 ${cKo} · ${kmh}km/h — 상대 공격 대비!`;
   scheduleReceive(1, q === 'PERFECT' ? 0.9 : 0.55);
   syncButtons();
 }
@@ -4657,9 +4702,10 @@ function qualityFromPress(plan) {
   const at = plan.pressAt == null ? plan.T : plan.pressAt;
   const w = plan.win || 0.22;
   const dt = Math.abs(plan.press - at);
-  if (dt <= w * 0.55) return 'PERFECT';
-  if (dt <= w * 1.25) return 'GOOD';
-  return 'BAD';
+  let q = dt <= w * 0.55 ? 'PERFECT' : dt <= w * 1.25 ? 'GOOD' : 'BAD';
+  /* [패치2] 이른 탭 2회 이상 누적(연타)이면 판정 한 단계 강등 */
+  if ((plan.earlyTaps || 0) >= 2) q = q === 'PERFECT' ? 'GOOD' : 'BAD';
+  return q;
 }
 
 function scheduleReceive(side, difficulty = 0.7) {
@@ -4689,7 +4735,7 @@ function scheduleReceive(side, difficulty = 0.7) {
   });
   if (side === 1) {
     /* 상대 AI 의 리시브 타이밍 — 수비 능력치·난이도만큼 맞힌다 */
-    const hitP = 0.30 + 0.45 * pN(recv, 'def') + 0.10 * (difficulty || 0.7);
+    const hitP = clamp(0.30 + 0.45 * pN(recv, 'def') + 0.16 * (1.15 - (difficulty || 0.7)), 0.05, 0.90); /* [패치3] 강타(difficulty↑)일수록 AI 타이밍 성공률↓ — 부호 교정 */
     if (Math.random() < hitP) game.plan.press = game.plan.pressAt + rnd(-0.09, 0.09);
   }
   if (side === 0) showTimingBar(game.plan, '수비 타이밍', '공이 닿는 순간 탭!');
@@ -4851,11 +4897,23 @@ function doReceive(plan, p) {
 }
 
 /* 추천 전술 배지만 — 유저의 선택을 바꾸지 않는다 */
+/* [패치7] 전술별 필요 조건·예상 성공률 — 리시브 등급 기준 추정치 */
+const TACTIC_RATE = {
+  PERFECT: { quick: 78, open: 70, back: 72, fake: 68, delay: 75, move: 74 },
+  GOOD:    { quick: 45, open: 68, back: 64, fake: 66, delay: 55, move: 52 },
+  BAD:     { quick: 20, open: 55, back: 40, fake: 58, delay: 30, move: 25 }
+};
+const TACTIC_COND = { quick: '좋은 리시브 필요', open: '언제나 가능', back: '후위 강타',
+  fake: '블로커 속이기', delay: '좋은 리시브 필요', move: '좋은 리시브 필요', auto: '전술만' };
 function recommend(q) {
   const recs = q === 'PERFECT' ? ['quick', 'delay', 'move'] : q === 'GOOD' ? ['open', 'back', 'fake'] : ['open', 'fake'];
   game.recTactics = recs;
+  const rates = TACTIC_RATE[q] || TACTIC_RATE.GOOD;
   document.querySelectorAll('.t-card').forEach((b) => {
-    b.classList.toggle('recommended', recs.includes(b.dataset.tactic) && game.tactic !== 'auto');
+    const k = b.dataset.tactic;
+    b.classList.toggle('recommended', recs.includes(k));   /* [패치7] 자동 모드에서도 추천 표시 */
+    const note = b.querySelector('.note');
+    if (note && rates[k] != null) note.textContent = `${TACTIC_COND[k]} · 약 ${rates[k]}%`;
   });
 }
 
@@ -4879,7 +4937,9 @@ function doSet(plan, p) {
 
   /* 전술 — 내 팀은 고른 전술(자동이면 AI 선택), 상대는 AI가 고른다 */
   let tacticKey = side === 0 ? game.tactic : chooseTactic(side, q);
+  const wasAuto = side === 0 && tacticKey === 'auto';
   if (tacticKey === 'auto' || !TACTICS[tacticKey]) tacticKey = chooseTactic(side, q);
+  const origTacticKey = tacticKey;   /* [패치7] 강제 전환 시 원래 선택 표시용 */
   const wob = plan.wob || 0;
   let forcedOpen = false;
   /* 흔들린 리시브 — 빠른 전술(속공·이동·시간차·백어택)은 쓸 수 없다 → 오픈/하이볼로 강제 */
@@ -4944,7 +5004,8 @@ function doSet(plan, p) {
   setPlan({
     kind: 'attack', side, pid: atk.id, cx: tx, cz: tz, cy: cy,
     T: contactT, press: null, quality: setQ, tactic: tacticKey, blockers,
-    lane, atkPow: Math.min(1.35, pN(atk, 'pow') * (tc.powMul || 1)),
+    lane, courseLane: DIRSTATE.lane, courseDepth: DIRSTATE.depth,   /* [패치6] 블로커와 착지점이 같은 코스를 읽도록 토스 시점에 확정 */
+    atkPow: Math.min(1.35, pN(atk, 'pow') * (tc.powMul || 1)),
     pressAt, win, decoyPid: decoy ? decoy.id : null, dump: dump
   });
   if (side === 1 && blockers.length) {
@@ -4955,11 +5016,13 @@ function doSet(plan, p) {
   stats.setOk++;
 
   if (side === 0) {
-    const pickTxt = game.tactic === 'auto' ? `🤖 자동 전술 → ${tc.name}` : tc.label;
-    say(`${pickTxt} 토스 → ${atk.name || ''} ${dump ? '세터 2단 공격!' : courseKo() + ' 코스 공격'} ` +
-      `${forcedOpen ? '· 흔들린 리시브라 오픈으로 전환' : setQ === 'PERFECT' ? '· 완벽한 세트' : setQ === 'BAD' ? '· 불안한 세트' : ''} — 황금 구간에 탭!`);
+    /* [패치7] 자동 선택 결과와 강제 전환(원래 선택 → 전환)을 명시 */
+    const pickTxt = wasAuto ? `🤖 자동 전술 → ${tc.name} 선택` : tc.label;
+    const forcedTxt = forcedOpen ? `· ${TACTICS[origTacticKey].name} 불가(흔들린 리시브) → 오픈 전환` : '';
+    say(`${pickTxt} 토스 → ${atk.name || ''} ${dump ? '세터 2단 공격!' : courseKo(plan.courseLane, plan.courseDepth) + ' 코스 공격'} ` +
+      `${forcedTxt || (setQ === 'PERFECT' ? '· 완벽한 세트' : setQ === 'BAD' ? '· 불안한 세트' : '')} — 황금 구간에 탭!`);
     showTimingBar(game.plan, `${tc.name} 타이밍`, tc.hint);
-    $('pass-badge').textContent = `${tc.label} · ${courseKo()} — 황금 구간에 탭!`;
+    $('pass-badge').textContent = `${wasAuto ? '🤖 자동→' : ''}${tc.label} · ${courseKo(plan.courseLane, plan.courseDepth)} — 황금 구간에 탭!`;
   } else {
     say(`상대 세터 토스 → ${tc.label} ${LANE_KO[lane]}코스! ${blockers.length}인 블로킹!`);
     showTimingBar(game.plan, '블로킹 타이밍', '상대 공격 — 황금 구간에 탭해 점프!');
@@ -5011,7 +5074,7 @@ function doAttack(plan, p) {
   let hitQ;
   if (side === 0) {
     hitQ = plan.press == null ? 'BAD' : qualityFromPress(plan);
-    if (hitQ === 'GOOD' && Math.random() < 0.20 * ctlN) hitQ = 'PERFECT';   // 컨트롤이 좋으면 만회
+    if (hitQ === 'GOOD' && Math.random() < 0.20 * ctlN) { hitQ = 'PERFECT'; plan.ctlSave = true; }   /* [패치8] 컨트롤 보정 표시용 */
   } else {
     hitQ = q === 'PERFECT' ? (Math.random() < 0.32 + 0.5 * powN ? 'PERFECT' : 'GOOD')
                            : q === 'GOOD' ? (Math.random() < 0.30 + 0.5 * powN ? 'GOOD' : 'BAD')
@@ -5062,12 +5125,17 @@ function doAttack(plan, p) {
   let target;
   if (side === 0 && !plan.dump) {
     /* 내가 고른 코스 — 좌/중간/우 + 짧게/길게 (정밀도는 컨트롤·타이밍) */
-    const aim = dirAimPoint(0, 'serve');
+    const aim = dirAimPoint(0, 'serve', plan.courseLane, plan.courseDepth);   /* [패치6] 토스 중 코스 변경 꼼수 차단 */
+    plan.aimX = aim.x; plan.aimZ = aim.z;
     const spread = (1 - 0.85 * ctlN) * (hitQ === 'PERFECT' ? 0.30 : hitQ === 'GOOD' ? 0.85 : 1.75)
                  * (0.9 + 0.2 * Math.random());
     const softK = isSoft ? 0.62 : 1;
-    const ax = clamp(aim.x + rnd(-spread, spread), -4.2, 4.2);
-    const az = clamp(Math.abs(aim.z) * softK + rnd(-spread * 0.5, spread * 0.5), 1.35, 8.8);
+    /* [패치6] 등급이 나쁘면 라인 밖 아웃 가능 — 과감한 코스의 리스크 */
+    const xLim = hitQ === 'PERFECT' ? 4.2 : hitQ === 'GOOD' ? 4.55 : 4.95;
+    const zLim = hitQ === 'PERFECT' ? 8.8 : hitQ === 'GOOD' ? 9.15 : 9.6;
+    const over = (hitQ === 'BAD' && aim.depth === 1 && !isSoft) ? rnd(0, 1.8) * (1 - 0.5 * ctlN) : 0;
+    const ax = clamp(aim.x + rnd(-spread, spread), -xLim, xLim);
+    const az = clamp(Math.abs(aim.z) * softK + over + rnd(-spread * 0.5, spread * 0.5), 1.35, zLim);
     target = { x: ax, z: -az };
   } else if (isSoft) {
     target = pickSpot(1 - side, from.x, 1.8, 4.6);      /* 연타 — 짧은 빈 곳 */
@@ -5104,11 +5172,11 @@ function doAttack(plan, p) {
   if (isSoft) {
     trailHot = Math.max(trailHot, 0.40);
   } else if (hitQ === 'PERFECT') {
-    impactSlow(0.26, 0.15); cameraKick(from, 1.14, 0.55); shake(0.22);
+    impactSlow(0.22, 0.20); cameraKick(from, 1.12, 0.50); shake(0.26); /* [패치4] PERFECT는 확실히 인지되게 */
     trailHot = 1; ledFlash(0.9); sparkPuff(from.x, from.y, from.z, 10, 1.1);
   } else if (hitQ === 'GOOD') {
-    impactSlow(0.5, 0.11); cameraKick(from, 1.06, 0.42); shake(0.13);
-    trailHot = 0.75; ledFlash(0.55);
+    impactSlow(0.7, 0.07); cameraKick(from, 1.03, 0.30); shake(0.07); /* [패치4] GOOD 연출 약화 — 결정적 순간만 특별하게 */
+    trailHot = 0.55; ledFlash(0.25);
   } else {
     trailHot = Math.max(trailHot, 0.45);
   }
@@ -5116,11 +5184,16 @@ function doAttack(plan, p) {
 
   if (side === 0) {
     const who = plan.dump ? '세터 2단' : tc.name;
+    /* [패치6·8] 착지 마커·코스 적중·공 속도(km/h)·컨트롤 보정 피드백 */
+    const kmh = Math.round(Math.hypot(ball.vel.x, ball.vel.y, ball.vel.z) * 3.6);
+    const markTxt = (!plan.dump && plan.aimX != null)
+      ? ' · ' + showCourseMark(target.x, target.z, plan.aimX, plan.aimZ) : '';
+    const saveTxt = plan.ctlSave ? ' · 컨트롤 보정!' : '';
     const txt = (isSoft && !plan.dump) ? '🎭 페이크 연타 — 빈 곳에 살짝!' :
       hitQ === 'PERFECT' ? `${who} 완벽한 강타!!` :
       hitQ === 'GOOD' ? `${who} 공격 성공!` : `${who} 타격이 밀렸습니다…`;
-    say(txt);
-    $('pass-badge').textContent = `${tc.label} ${hitQ} — 상대 공격 대비!`;
+    say(txt + markTxt + ` · ${kmh}km/h` + saveTxt);
+    $('pass-badge').textContent = `${tc.label} ${hitQ} · ${kmh}km/h — 상대 공격 대비!`;
   } else {
     say(hitQ === 'PERFECT' ? '💥 상대 강타! 낙하 지점에서 탭!' : '상대 공격 — 수비 타이밍!');
   }
@@ -5235,7 +5308,7 @@ function checkBlockAtNet(bx, by) {
   burst(from, 0xffb0a0);
   shake(0.2);
   /* 완전 차단 — 네트 위 손끝에서 공이 튿겨 나가는 결정적 순간 */
-  impactSlow(0.22, 0.16); cameraKick(from, 1.16, 0.62); ledFlash(1); sparkPuff(from.x, from.y, from.z, 14, 1.3);
+  impactSlow(0.20, 0.20); cameraKick(from, 1.12, 0.52); shake(0.24); ledFlash(1); /* [패치4] 완전 차단 연출 강화·줌 상한 */ sparkPuff(from.x, from.y, from.z, 14, 1.3);
   tone(150, 'square', 0.2, 0.2);
   noiseHit(0.16, 0.24, 500);
   say(defSide === 0 ? '🧱 철벽 블로킹!! 공이 상대 코트로 떨어집니다!' : '🧱 상대 블로킹에 막혔습니다 — 커버!');
@@ -5533,10 +5606,15 @@ function updateBall(dt) {
   const sp = Math.hypot(ball.vel.x, ball.vel.y, ball.vel.z);
   if (sp > 7) {
     trailLife = 1;
-    trailHead = (trailHead + 1) % TRAIL_N;
-    const i = trailHead * 3;
-    trailPos[i] = ball.pos.x; trailPos[i + 1] = ball.pos.y; trailPos[i + 2] = ball.pos.z;
-  }
+    /* [패치10] 1/60초마다 기록 — 주사율과 무관하게 잔상 길이 일정 */
+    trailAcc += dt;
+    if (trailAcc >= 1 / 60) {
+      trailAcc = 0;
+      trailHead = (trailHead + 1) % TRAIL_N;
+      const i = trailHead * 3;
+      trailPos[i] = ball.pos.x; trailPos[i + 1] = ball.pos.y; trailPos[i + 2] = ball.pos.z;
+    }
+  } else trailAcc = 0;
 }
 function scheduleReceiveAfterNet() {
   const side = ball.vel.z > 0 ? 0 : 1;
@@ -5721,7 +5799,7 @@ function syncButtons() {
       act.classList.add('spike');
       k = plan.dump ? 'SETTER 2ND' : 'ATTACK';
       t = '공격!';
-      s = `${tc.name} · ${plan.side === 0 ? courseKo() : (LANE_KO[plan.lane] || '')} · 탭`;
+      s = `${tc.name} · ${plan.side === 0 ? courseKo(plan.courseLane, plan.courseDepth) : (LANE_KO[plan.lane] || '')} · 탭`; /* [패치6] 확정 코스 표시 */
     }
   } else {
     if (plan.kind === 'attack') {
@@ -5742,7 +5820,6 @@ const keys = {};
 function syncTacticUI() {
   document.querySelectorAll('.t-card').forEach((b) => {
     b.classList.toggle('selected', b.dataset.tactic === game.tactic);
-    if (game.tactic === 'auto') b.classList.remove('recommended');
   });
 }
 /* 코스 패드 UI — 선택 상태 · 현재 코스 표시 */
@@ -5752,7 +5829,12 @@ function syncAimUI() {
   const now = $('aimNow');
   if (now) now.textContent = courseKo();
 }
+function extendSelectGrace() {
+  /* [패치9] 득점 후 선택 UI를 만지는 동안 다음 랠리 타이머 연장 */
+  if (game.phase === 'point_wait') game.timer = Math.max(game.timer, 2.5);
+}
 function setLane(i) {
+  extendSelectGrace();
   i = clamp(i | 0, 0, 2);
   if (i === DIRSTATE.lane) return;
   DIRSTATE.lane = i;
@@ -5761,6 +5843,7 @@ function setLane(i) {
   tone(520 + i * 40, 'sine', 0.035, 0.05);
 }
 function setDepth(i) {
+  extendSelectGrace();
   i = clamp(i | 0, 0, 1);
   if (i === DIRSTATE.depth) return;
   DIRSTATE.depth = i;
@@ -5768,14 +5851,16 @@ function setDepth(i) {
   syncAimUI();
   tone(i ? 470 : 430, 'sine', 0.035, 0.05);
 }
+/* [패치2] 코스 버튼도 pointerdown — 공격 직전 선택이 늦게 반영되지 않게 */
 document.querySelectorAll('#aimDir button').forEach((b) => {
-  b.addEventListener('click', (e) => { e.preventDefault(); setLane(+b.dataset.lane); });
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); setLane(+b.dataset.lane); });
 });
 document.querySelectorAll('#aimDep button').forEach((b) => {
-  b.addEventListener('click', (e) => { e.preventDefault(); setDepth(+b.dataset.depth); });
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); setDepth(+b.dataset.depth); });
 });
 syncAimUI();
 function selectTactic(k) {
+  extendSelectGrace();
   if (!TACTICS[k]) return;
   game.tactic = k;
   Store.set('tactic', k);
@@ -5787,13 +5872,21 @@ function selectTactic(k) {
 /* 타이밍 탭 — 서브·수비·공격 모두 이 하나의 길로 들어온다 */
 function pressTiming() {
   const plan = game.plan;
-  if (!plan) return;
-  plan.press = game.t;
-  const dt = plan.press - (plan.pressAt == null ? plan.T : plan.pressAt);
+  if (!plan || plan.press != null) return;   /* [패치2] 이미 기록된 press는 덮어쓰지 않는다 */
   const w = plan.win || 0.22;
+  const dt = game.t - (plan.pressAt == null ? plan.T : plan.pressAt);
+  /* [패치2] 황금 구간보다 한참 이른 탭은 기록하지 않고 누적만 한다 — 연타 방지 */
+  if (dt < -w * 1.25) {
+    plan.earlyTaps = (plan.earlyTaps || 0) + 1;
+    tone(240, 'square', 0.05, 0.06);
+    say(plan.earlyTaps >= 2
+      ? '너무 빨랐습니다 — 연타로 판정이 강등됩니다. 황금 구간에서 한 번만 탭!'
+      : '조금 더 기다리세요 — 황금 구간에서 탭!');
+    return;
+  }
+  plan.press = game.t;
   tone(Math.abs(dt) <= w * 0.45 ? 720 : 560, 'sine', 0.05, 0.09);
   burst(V(plan.cx, Math.max(0.6, ball.pos.y), plan.cz), 0x9fe8ff);
-  if (dt < -w * 1.2) say('조금 더 기다리세요 — 황금 구간에서 탭!');
 }
 
 /* 블로킹 탭 — 점프하고, 타이밍 정확도가 블록 성공률에 그대로 반영된다 */
@@ -5817,6 +5910,7 @@ function pressBlock() {
 }
 
 function primaryAction() {
+  if (manualPaused) return;   /* [패치9] 일시정지 중 액션 입력 무시 */
   if (paused && overlay.classList.contains('show')) return;
   if (game.phase === 'gameover') { if (!overlay.classList.contains('show')) showCard('cardEnd'); return; }
   if (game.phase === 'point_wait') { game.timer = 0.05; return; }
@@ -5839,19 +5933,22 @@ function primaryAction() {
 }
 
 document.querySelectorAll('.t-card').forEach((btn) => {
-  btn.addEventListener('click', (e) => {
+  btn.addEventListener('pointerdown', (e) => {   /* [패치2] 전술 버튼 pointerdown */
     e.preventDefault();
     selectTactic(btn.dataset.tactic);
   });
 });
-$('btn-action').addEventListener('click', (e) => { e.preventDefault(); primaryAction(); });
+/* [패치2] 액션 버튼은 pointerdown 기준 — 손가락을 뗄 때(click) 기록되는 지연 제거 */
+$('btn-action').addEventListener('pointerdown', (e) => { e.preventDefault(); primaryAction(); });
 
 window.addEventListener('keydown', (e) => {
+  if (e.repeat) return;   /* [패치2] 스페이스 길게 누르기 연타 방지 */
   const k = e.key.toLowerCase();
   if ([' ', 'arrowup', 'arrowdown'].includes(k)) e.preventDefault();
   keys[k] = true;
   if (k === ' ') primaryAction();
   else if (k === 'c') toggleCam();
+  else if (k === 'p') setManualPause(!manualPaused);   /* [패치9] P키 일시정지 */
   else if (k === 'arrowleft') setLane(DIRSTATE.lane - 1);
   else if (k === 'arrowright') setLane(DIRSTATE.lane + 1);
   else if (k === 'arrowup') setDepth(1);
@@ -5938,6 +6035,13 @@ function nextMatch() {
    단일 타이밍 버튼 · 전술 7종 · 오버레이(모드 · 팀 · 결과) UI
    ══════════════════════════════════════════════════════════════ */
 let paused = false;
+let manualPaused = false;   /* [패치9] 일시정지 버튼 상태 (오버레이 일시정지와 분리) */
+function setManualPause(v) {
+  manualPaused = !!v;
+  const b = document.getElementById('pause-btn');
+  if (b) b.textContent = manualPaused ? '▶ 계속하기' : '⏸ 일시정지';
+  if (manualPaused) say('⏸ 일시정지 — 계속하기 버튼을 누르면 재개합니다');
+}
 const overlay = document.getElementById('overlay');
 const ALL_CARDS = ['cardStart', 'cardEnd', 'cardMode', 'cardTeam'];
 let startBehind = false;
@@ -6336,6 +6440,7 @@ $('btnTeamMode').addEventListener('click', (e) => { e.stopPropagation(); openMod
 $('btnModeClose').addEventListener('click', (e) => { e.stopPropagation(); closeCard(); });
 /* ── 시점 전환 : 버튼 · 키(C) · 시작 카드 ── */
 $('cam-btn').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); toggleCam(); });
+$('pause-btn').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setManualPause(!manualPaused); }); /* [패치9] */
 document.querySelectorAll('.vbtn').forEach((b) => {
   b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setView(+b.dataset.view); });
 });
@@ -6553,8 +6658,9 @@ function updateFx(dt) {
   }
   // 트레일 감쇠
   if (trailLife > 0) trailLife -= dt * 1.7;
+  if (courseMark.t > 0) courseMark.t -= dt;   /* [패치6] 착지 마커 1초 표시 */
   if (fxWave.life > 0) fxWave.life -= dt * 2.2;
-  if (trailHot > 0) trailHot = Math.max(0, trailHot - dt * 0.8);
+  if (trailHot > 0) trailHot = Math.max(0, trailHot - dt * 1.4); /* [패치1] 불꽃 잔상이 다음 플레이까지 남지 않게 */
   if (ledPulse > 0) ledPulse = Math.max(0, ledPulse - dt * 0.62);
 }
 
@@ -6713,6 +6819,8 @@ function drawLaneGuides() {
     let ax, az;
     if (plan && plan.kind === 'attack' && plan.target) {
       ax = plan.target.x; az = plan.target.z;
+    } else if (plan && plan.kind === 'attack' && plan.courseLane != null) {
+      ax = LANE_X[plan.courseLane]; az = -DEPTH_Z[plan.courseDepth];   /* [패치6] 확정 코스 표시 */
     } else {
       ax = LANE_X[DIRSTATE.lane]; az = -DEPTH_Z[DIRSTATE.depth];
     }
@@ -6993,21 +7101,24 @@ function drawArenaLive() {
   }
 }
 
-function renderFrame() {
+function renderFrame(dt) {
   const view = VIEWS[camMode];
   if (view.follow) followTargets();
-  const ease = view.follow ? 0.12 : 0.16;
+  /* [패치10] 카메라 보간·흔들림 감쇠를 dt 기반 지수 보간으로 통일 (60fps 기존 수치와 동일) */
+  const fdt = Math.min(0.05, dt || 1 / 60);
+  const ease = 1 - Math.exp(-(view.follow ? 7.7 : 10.5) * fdt);
+  const easeLook = 1 - Math.exp(-10.5 * fdt);
   camPos.x += (camGoal.x - camPos.x) * ease;
   camPos.y += (camGoal.y - camPos.y) * ease;
   camPos.z += (camGoal.z - camPos.z) * ease;
-  camLook.x += (lookGoal.x - camLook.x) * 0.16;
-  camLook.y += (lookGoal.y - camLook.y) * 0.16;
-  camLook.z += (lookGoal.z - camLook.z) * 0.16;
+  camLook.x += (lookGoal.x - camLook.x) * easeLook;
+  camLook.y += (lookGoal.y - camLook.y) * easeLook;
+  camLook.z += (lookGoal.z - camLook.z) * easeLook;
   let sx = 0, sy = 0;
   if (shakeAmt > 0.001) {
     sx = (Math.random() - 0.5) * shakeAmt;
     sy = (Math.random() - 0.5) * shakeAmt;
-    shakeAmt *= 0.88;
+    shakeAmt *= Math.exp(-7.7 * fdt);
   }
   /* 다이나믹 카메라 — 시선을 타격점 쪽으로 살짝 당기며 그 지점으로 달려든다(돌리 인) */
   const zk = camFx.zoom;
@@ -7105,12 +7216,12 @@ function loop(now) {
   const ts = slowT > 0 ? slowScale : 1;
   if (slowT > 0) slowT = Math.max(0, slowT - rawDt);
   const dt = rawDt * ts;
-  if (!paused) step(dt);
+  if (!paused && !manualPaused) step(dt);   /* [패치9] 오버레이·수동 일시정지 중 경기 타이머 정지 */
   updateDust(dt);
   updateSpark(dt);
   updateCameraFx(rawDt);
   updateActiveHud();
-  renderFrame();
+  renderFrame(rawDt);   /* [패치10] 실제 프레임 시간 전달 */
   requestAnimationFrame(loop);
 }
 
