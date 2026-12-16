@@ -2205,7 +2205,7 @@ function drawBall() {
     const shA = clamp(0.42 - ball.pos.y * 0.055, 0.10, 0.42);
     ctx.save();
     ctx.fillStyle = 'rgba(6,12,20,' + shA.toFixed(3) + ')';
-    ctx.beginPath(); ctx.ellipse(sh.x, sh.y, shR, shR * 0.42, 0, 6.2832); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(sh.x, sh.y, shR, shR * 0.42, 0, 0, 6.2832); ctx.fill(); /* [수정] 인자 7개 — rotation·startAngle 누락으로 매 프레임 TypeError 발생하던 줄 */
     ctx.strokeStyle = 'rgba(255,255,255,' + (shA * 0.55).toFixed(3) + ')';
     ctx.lineWidth = Math.max(0.8, shR * 0.10);
     ctx.beginPath(); ctx.ellipse(sh.x, sh.y, shR, shR * 0.42, 0, 0, 6.2832); ctx.stroke();
