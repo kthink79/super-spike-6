@@ -354,6 +354,12 @@ html,body{margin:0}
   .ttabs button{flex:1;appearance:none;border:1px solid #24405c;background:#08131f;color:#a8c2dc;font-family:inherit;font-weight:900;font-size:11px;padding:7px 6px;border-radius:10px;cursor:pointer;white-space:nowrap}
   .ttabs button.on{background:linear-gradient(180deg,#12506b,#0c3346);border-color:#41d8ff;color:#eafcff}
   .ttabs button i{font-style:normal;font-size:9.5px;color:#7fd7b0;margin-left:3px}
+  .unirow{display:grid;grid-template-columns:52px repeat(3,minmax(0,1fr));gap:5px;align-items:center;margin:0 0 6px}
+  .unilab{font-size:10px;font-weight:900;color:#9ab4ce;letter-spacing:.02em;line-height:1.15}
+  .unilab small{font-weight:700;color:#6d87a3;font-size:9px}
+  .unibtn{display:inline-flex;align-items:center;justify-content:center;gap:4px;appearance:none;border:1px solid #24405c;background:#08131f;color:#a8c2dc;font-family:inherit;font-weight:800;font-size:10px;padding:6px 4px;border-radius:9px;cursor:pointer;white-space:nowrap;min-width:0}
+  .unibtn i{display:inline-block;width:11px;height:11px;border-radius:3px;border:1px solid #ffffff33;flex:0 0 auto}
+  .unibtn.on{border-color:#41d8ff;color:#eafcff;background:linear-gradient(180deg,#12506b,#0c3346);box-shadow:0 0 10px #41d8ff44}
   .ph{display:block;position:relative;width:36px;aspect-ratio:2/3;border-radius:7px;overflow:hidden;background:#0d2233;border:1px solid #24405c;flex:0 0 auto}
   .ph img{width:100%;height:100%;object-fit:cover;object-position:top center;display:block}
   .ph{background-repeat:no-repeat;background-color:#0d2233}
@@ -684,7 +690,7 @@ html,body{margin:0}
       <div class="srow"><i>🎯</i><span><b>코스 패드</b> 좌 · 중간 · 우 + 짧게 · 길게 — 서브·공격이 그 코스로 날아갑니다</span></div>
       <div class="srow"><i>🧠</i><span><b>전술 7종</b> 속공 · 오픈 · 백어택 · 페이크 · 시간차 · 이동 · 자동 — 토스와 공격수를 정합니다 (🤖 자동은 전술만 AI 선택)</span></div>
       <div class="srow"><i>📺</i><span><b>시점 전환</b> 방송 / 쿼터 / 백 / 클로즈 — 언제든 눌러 바꿉니다</span></div>
-      <div class="srow"><i>👥</i><span><b>팀 관리</b> 100명 로스터 · 라인업 · 능력치 강화 · 영입</span></div>
+      <div class="srow"><i>👥</i><span><b>팀 관리</b> 100명 로스터 · 라인업 · 능력치 강화 · 영입 · <b>유니폼 6종</b></span></div>
     </div>
     <div class="viewpick">
       <span class="vp-label">시점</span>
@@ -1549,6 +1555,10 @@ function drawStaticLayer(parts, drawFn){
   if (key !== BG_key){
     const real = ctx;
     ctx = BG.getContext('2d');
+    /* v15 — 카메라가 줌·흔들리는 동안 이전 배경이 겹쳐 남지 않도록 지우고 그린다 */
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, BG.width, BG.height);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.imageSmoothingQuality = 'high';
     drawFn();
@@ -2660,6 +2670,34 @@ function poseTargets(p) {
       o.head = 0.06 + 0.22 * f;
       break;
     }
+    case 'block_prep': {
+      /* v15 — 도약 전 웅크림: 무릎 굽힘·팔을 뒤로 모으는 로딩 자세 */
+      o.crouch = 0.26; o.lean = 0.20; o.head = 0.12;
+      o.thighL = -0.55; o.thighR = -0.55; o.kneeL = 0.95; o.kneeR = 0.95;
+      o.ankleL = 0.25; o.ankleR = 0.25;
+      o.armLX = -0.45; o.armRX = -0.45; o.armLZ = 0.55; o.armRZ = 0.55;
+      o.elL = -0.55; o.elR = -0.55;
+      break;
+    }
+    case 'block_land': {
+      /* v15 — 착지 반동: 무릎으로 충격을 흡수하며 팔이 앞으로 내려온다 */
+      const k = clamp(t / 0.20, 0, 1);
+      o.crouch = 0.26 * (1 - 0.5 * k); o.lean = 0.18; o.head = 0.10;
+      o.thighL = -0.52; o.thighR = -0.52; o.kneeL = 0.92; o.kneeR = 0.92;
+      o.ankleL = 0.22; o.ankleR = 0.22;
+      o.armLX = -0.95; o.armRX = -0.95; o.armLZ = 0.36; o.armRZ = 0.36;
+      o.elL = -0.95; o.elR = -0.95;
+      break;
+    }
+    case 'dig_prep': {
+      /* v15 — 리시브 준비: 낮게 내려가 팔을 모은다 */
+      o.crouch = 0.32; o.lean = 0.42; o.head = 0.08;
+      o.thighL = -0.62; o.thighR = -0.62; o.kneeL = 1.12; o.kneeR = 1.12;
+      o.ankleL = 0.34; o.ankleR = 0.34;
+      o.armLX = -1.02; o.armRX = -1.02; o.armLZ = 0.045; o.armRZ = 0.045;
+      o.elL = -0.03; o.elR = -0.03;
+      break;
+    }
     case 'block': {
       const up = clamp(t / 0.12, 0, 1);
       o.crouch = 0.02;
@@ -2864,7 +2902,20 @@ const SPR2 = {
   spkP: { w:351, h:512, w2:301, h2:512 },
   spkH: { w:347, h:512, w2:308, h2:512 },
   digS: { w:1454, h:511, w2:1439, h2:466 },
-  blkT: { w:119, h:512, w2:124, h2:512 }
+  blkT: { w:119, h:512, w2:124, h2:512 },
+  /* v15 — 블로킹 연결 모션 3종 + 핵심 중간 동작 3종 */
+  blkPrep: { w:303, h:512, w2:280, h2:512 },
+  blkRise: { w:147, h:512, w2:138, h2:512 },
+  blkLand: { w:305, h:512, w2:327, h2:512 },
+  spkApproach: { w:216, h:512, w2:263, h2:512 },
+  digPrep: { w:348, h:512, w2:417, h2:512 },
+  tossRelease: { w:116, h:510, w2:124, h2:512 },
+  blkPrepBk: { w:308, h:512, w2:258, h2:512 },
+  blkRiseBk: { w:118, h:512, w2:128, h2:512 },
+  blkLandBk: { w:306, h:512, w2:289, h2:512 },
+  spkApproachBk: { w:258, h:512, w2:228, h2:512 },
+  digPrepBk: { w:373, h:512, w2:374, h2:512 },
+  tossReleaseBk: { w:121, h:512, w2:122, h2:512 }
 };
 Object.assign(SPR_MAN, SPR2);
 
@@ -2885,10 +2936,152 @@ const SPR2_H = {
   spkA: 2.32, spkB: 2.22, srvA: 2.34, srvB: 2.04,
   rcvBk: 1.72, setBk: 2.02, blkBk: 2.24, spkBk: 2.30, srvBk: 2.04, divBk: 0.78,
   /* v14 — 피크 프레임이 코트 위에서 차지하는 높이(m) */
-  spkP: 2.44, spkH: 2.30, digS: 0.62, blkT: 2.30
+  spkP: 2.44, spkH: 2.30, digS: 0.62, blkT: 2.30,
+  /* v15 — 새 모션 프레임의 코트 위 높이(m) */
+  blkPrep: 1.56, blkRise: 2.26, blkLand: 1.60, spkApproach: 1.86, digPrep: 1.50, tossRelease: 2.06,
+  blkPrepBk: 1.56, blkRiseBk: 2.26, blkLandBk: 1.60, spkApproachBk: 1.86, digPrepBk: 1.50, tossReleaseBk: 2.06
 };
 
 const SPR_TEAM = ['blue', 'red'];
+
+/* ══════════════════════════════════════════════════════════════
+   유니폼 6종 (v15) — 블루·레드는 원본 스프라이트 그대로 쓰고,
+   신규 4종은 blue/red 원본의 유니폼(상의·반바지·무릎패드·신발) 픽셀만
+   HSV 색 범위로 골라 타겟 팔레트로 리컬러링한다(오프스크린 캔버스 캐시).
+   피부·머리카락·눈동자·흰 양말은 마스크 밖이라 전혀 건드리지 않는다.
+   sprites.js 는 그대로 — 유니폼을 늘려도 번들 용량이 커지지 않는다.
+   ══════════════════════════════════════════════════════════════ */
+function hex255(h) {
+  const x = String(h).replace('#', '');
+  return [parseInt(x.slice(0, 2), 16), parseInt(x.slice(2, 4), 16), parseInt(x.slice(4, 6), 16)];
+}
+const UNIFORMS = [
+  { id: 'blue',      ko: '블루',          short: '블루',       en: 'BLUE',       base: 'blue', ui: '#5fa8ff', col: '#2456c8', col2: '#8fbaff' },
+  { id: 'red',       ko: '레드',          short: '레드',       en: 'RED',        base: 'red',  ui: '#ff6b66', col: '#d8362c', col2: '#ffb0a6' },
+  { id: 'blackgold', ko: '블랙·골드',     short: '골드',       en: 'BLACK GOLD', base: 'blue', ui: '#f4c557', col: '#181820', col2: '#e8b84b',
+    recolor: { lo: '#050508', mid: '#14141b', hi: '#f4c557', stops: [0.45, 1.22, 1.80] } },
+  { id: 'silver',    ko: '화이트·실버',   short: '실버',       en: 'SILVER',     base: 'blue', ui: '#e6edf6', col: '#e8edf3', col2: '#9aa6b6',
+    recolor: { lo: '#8b95a4', mid: '#eef1f5', hi: '#ffffff', stops: [0.45, 1.0, 1.55] } },
+  { id: 'emerald',   ko: '에메랄드·민트', short: '민트',       en: 'EMERALD',    base: 'blue', ui: '#4fe0ac', col: '#10a374', col2: '#a8f7dd',
+    recolor: { lo: '#06513d', mid: '#10a374', hi: '#a8f7dd', stops: [0.45, 1.0, 1.55] } },
+  { id: 'purple',    ko: '퍼플·라벤더',   short: '라벤더',     en: 'LAVENDER',   base: 'blue', ui: '#b79cff', col: '#7a4fd6', col2: '#dcc9ff',
+    recolor: { lo: '#37206b', mid: '#7a4fd6', hi: '#dcc9ff', stops: [0.45, 1.0, 1.55] } }
+];
+const UNI_BY_ID = {};
+for (const u of UNIFORMS) {
+  UNI_BY_ID[u.id] = u;
+  if (u.recolor) u.rgb = { lo: hex255(u.recolor.lo), mid: hex255(u.recolor.mid), hi: hex255(u.recolor.hi) };
+}
+const teamUniform = ['blue', 'red'];            /* 0 = A팀(나), 1 = B팀(상대) */
+for (let sd = 0; sd < 2; sd++) {
+  const sv = Store.get(sd === 0 ? 'uniformA' : 'uniformB', null);
+  if (sv && UNI_BY_ID[sv]) teamUniform[sd] = sv;
+}
+function uniOf(side) { return UNI_BY_ID[teamUniform[side === 1 ? 1 : 0]] || UNIFORMS[side === 1 ? 1 : 0]; }
+
+/* 유니폼 리컬러 캐시 — '유니폼id|프레임|원본팀' → 오프스크린 캔버스 */
+const UNI_CV = {};
+let UNI_CV_N = 0, UNI_FAIL = '';
+const UNI_LREF = { blue: 0.170, red: 0.242 };   /* 원본 유니폼 픽셀의 기준 휘도(0~1) */
+
+function uniRecolor(im, frame, uni) {
+  const key = uni.id + '|' + frame + '|' + uni.base;
+  const hit = UNI_CV[key];
+  if (hit) return hit;
+  try {
+    const w = im.naturalWidth, h = im.naturalHeight;
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const cx = cv.getContext('2d', { willReadFrequently: true });
+    cx.drawImage(im, 0, 0);
+    const id = cx.getImageData(0, 0, w, h);
+    const d = id.data;
+    const rc = uni.rgb, st = uni.recolor.stops;
+    const r0 = st[0], r1 = st[1], r2 = st[2];
+    const isBlue = uni.base === 'blue';
+    const loR = rc.lo[0], loG = rc.lo[1], loB = rc.lo[2];
+    const mdR = rc.mid[0], mdG = rc.mid[1], mdB = rc.mid[2];
+    const hiR = rc.hi[0], hiG = rc.hi[1], hiB = rc.hi[2];
+    /* 1차 패스: 이 그림의 유니폼 픽셀 평균 휘도 — 포즈마다 조명이 달라도 같은 색감으로 맞춘다 */
+    let lsum = 0, lcnt = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 5) continue;
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      const df = mx - mn;
+      if (df < 12) continue;
+      let H;
+      if (mx === r) H = 60 * (((g - b) / df) % 6);
+      else if (mx === g) H = 60 * ((b - r) / df + 2);
+      else H = 60 * ((r - g) / df + 4);
+      if (H < 0) H += 360;
+      const S = df / mx, V = mx / 255;
+      if (isBlue ? (H >= 185 && H <= 270 && S >= 0.30 && V >= 0.05)
+                 : ((H >= 332 || H <= 12) && S >= 0.62 && V >= 0.18)) { lsum += 0.299 * r + 0.587 * g + 114 / 1000 * b; lcnt++; }
+    }
+    const lref = lcnt > 60 ? (lsum / lcnt / 255) : (UNI_LREF[uni.base] || 0.17);
+    /* 2차 패스: 마스크 안 픽셀만 상대 휘도에 따라 팔레트(어두움→중간→하이라이트)로 칠한다 */
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 5) continue;
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      const df = mx - mn;
+      if (df < 12) continue;                     /* 무채색(흰 양말·검은 머리)은 건너뜀 */
+      let H;
+      if (mx === r) H = 60 * (((g - b) / df) % 6);
+      else if (mx === g) H = 60 * ((b - r) / df + 2);
+      else H = 60 * ((r - g) / df + 4);
+      if (H < 0) H += 360;
+      const S = df / mx, V = mx / 255;
+      const m = isBlue ? (H >= 185 && H <= 270 && S >= 0.30 && V >= 0.05)
+                       : ((H >= 332 || H <= 12) && S >= 0.62 && V >= 0.18);
+      if (!m) continue;
+      const rel = ((0.299 * r + 0.587 * g + 0.114 * b) / 255) / lref;
+      let nr, ng, nb;
+      if (rel >= r1) {
+        const u = Math.min(1, (rel - r1) / (r2 - r1));
+        nr = mdR + (hiR - mdR) * u; ng = mdG + (hiG - mdG) * u; nb = mdB + (hiB - mdB) * u;
+      } else {
+        const t = Math.max(0, Math.min(1, (rel - r0) / (r1 - r0)));
+        nr = loR + (mdR - loR) * t; ng = loG + (mdG - loG) * t; nb = loB + (mdB - loB) * t;
+      }
+      d[i] = nr; d[i + 1] = ng; d[i + 2] = nb;
+    }
+    cx.putImageData(id, 0, 0);
+    UNI_CV[key] = cv; UNI_CV_N++;
+    return cv;
+  } catch (e) {
+    UNI_FAIL = String(e && e.message ? e.message : e);
+    return im;                                  /* 실패하면 원본 그대로 */
+  }
+}
+
+/* 프레임 + 팀 → 실제로 그릴 이미지(원본 Image 또는 리컬러 캔버스). 없으면 null */
+function sprUniformImg(frame, side) {
+  const u = uniOf(side);
+  const im = sprImg(frame, u.base);
+  if (!sprOk(im)) return null;
+  if (!u.recolor) return im;
+  return uniRecolor(im, frame, u);
+}
+
+function applyUniformUI() {
+  const a = uniOf(0), b = uniOf(1);
+  const sa = document.getElementById('sa'), sb = document.getElementById('sb');
+  if (sa) { sa.style.color = a.ui; sa.style.textShadow = '0 0 14px ' + a.ui + '66'; }
+  if (sb) { sb.style.color = b.ui; sb.style.textShadow = '0 0 14px ' + b.ui + '66'; }
+}
+function setTeamUniform(side, id) {
+  if (!UNI_BY_ID[id]) return false;
+  const sd = side === 1 ? 1 : 0;
+  teamUniform[sd] = id;
+  Store.set(sd === 1 ? 'uniformB' : 'uniformA', id);
+  applyUniformUI();
+  return true;
+}
+applyUniformUI();
+
 const SPR_IMG = {};
 let SPR_LOADED = 0, SPR_TOTAL = 0;
 (function preloadSprites() {
@@ -3126,6 +3319,10 @@ const SPR_FRAME = {
   approach:   { f: 'idle',    h: 1.82, bf: 'idleb',    bh: 1.80, g: 'appr' },
   spike:      { f: 'spike',   h: 1.70, bf: 'spikeb',   bh: 1.76, g: 'spk',  bg: 'spkBk' },
   block:      { f: 'block',   h: 2.22, g: 'blk',  bg: 'blkBk' },
+  /* v15 — 블로킹 연결 모션(도약 전 웅크림 · 착지 반동)과 리시브 준비 */
+  block_prep: { f: 'blkPrep', h: 1.56, g: 'blk' },
+  block_land: { f: 'blkLand', h: 1.60, g: 'blk' },
+  dig_prep:   { f: 'digPrep', h: 1.50, g: 'digprep' },
   set:        { f: 'set',     h: 2.00, bf: 'setb',     bh: 1.96, g: 'set',  bg: 'setBk' },
   receive:    { f: 'receive', h: 1.48, bf: 'receiveb', bh: 1.80, g: 'rcv',  bg: 'rcvBk' },
   dive:       { f: 'dive',    h: 1.02, g: 'dive', bg: 'divBk' },
@@ -3161,11 +3358,29 @@ function sprFrame(pose, back, p) {
     case 'wait':  f = famCut('wait', app, back); break;
     case 'ready':
     case 'rcv':   f = famCut('ready', app, back); break;
-    case 'appr':  f = famCut('appr', app, back); break;
-    case 'set':   f = back ? 'setBk' : SPR_VAR[app].set; break;
-    case 'blk':   f = back ? 'blkBk'
-        : ((p && p.pose === 'block' && p.jumping && p.poseT > 0.20 && p.poseT < 0.54) ? 'blkT' : SPR_VAR[app].blk); /* [패치5] blkT는 점프 정점 구간만 */
+    /* v15 — 도움닫기: 지면 마지막 스트라이드/백스윙 컷(spkApproach/Bk) */
+    case 'appr':  f = back ? 'spkApproachBk' : 'spkApproach'; break;
+    /* v15 — 세터 토스 릴리즈: 토스 동작 후반(팔을 뻗어 미는 구간)은 tossRelease 컷 */
+    case 'set':   f = (p && p.pose === 'set' && p.poseT > 0.16) ? (back ? 'tossReleaseBk' : 'tossRelease') : (back ? 'setBk' : SPR_VAR[app].set); break;
+    /* v15 — 블로킹 3단 연결: 도약 전 웅크림(blkPrep) → 상승(blkRise) → 정점(blkT) → 하강(외형별 블록 컷) → 착지 반동(blkLand). 앞·뒷모습 모두 */
+    case 'blk': {
+      if (p && p.pose === 'block_prep') { f = back ? 'blkPrepBk' : 'blkPrep'; break; }
+      if (p && p.pose === 'block_land') { f = back ? 'blkLandBk' : 'blkLand'; break; }
+      if (p && p.pose === 'block' && p.jumping) {
+        const v = p.jumpV || 3.55;
+        const T = 2 * v / G;                  /* 체공 시간(초) — 도약 속도로 역산 */
+        const jt = p.jumpT || 0;
+        if (jt < T * 0.30) f = back ? 'blkRiseBk' : 'blkRise';   /* 상승 — 팔을 뻗어 오르는 구간 */
+        else if (back) f = 'blkBk';                              /* 뒷모습 정점·하강 — 기존 뒷컷 */
+        else if (jt < T * 0.62) f = 'blkT';                      /* 정점 — 손끝 최고점 */
+        else f = SPR_VAR[app].blk;            /* 하강 — 외형별 팔 뻗은 블록 컷 */
+        break;
+      }
+      f = back ? 'blkBk' : SPR_VAR[app].blk;  /* cheer 등 그 밖의 자세 */
       break;
+    }
+    /* v15 — 리시브 준비: 공을 향해 자세를 낮추는 digPrep 컷(앞·뒷모습) */
+    case 'digprep': f = back ? 'digPrepBk' : 'digPrep'; break;
     case 'srv':   f = back ? 'srvBk' : famCut('srv', app, false); break;
     case 'srvx':  f = back ? 'srvBk' : 'srvA'; break;
     case 'spk': {
@@ -3307,7 +3522,7 @@ function blitSprite(im, frame, x, y, scalePx, opts) {
 /* ── 발밑 등번호 · 이름 배지 ── */
 function drawPlayerBadge(p, A, s) {
   const num = (p.style && p.style.number) || (p.id + 1);
-  const teamCol = p.team === 1 ? '#ff6b66' : '#5fa8ff';
+  const teamCol = uniOf(p.team === 1 ? 1 : 0).ui;
   const fs = clamp(0.26 * s, 8, 19);
   const name = p.name || '';
   const showName = s > 30 && name;
@@ -3396,12 +3611,14 @@ function drawSpeedLines(p, A, s, hpx) {
 
 /* ── 선수 한 명 그리기 (일러스트 스프라이트) ── */
 function drawPlayer(p, isSelected) {
-  const team = SPR_TEAM[p.team === 1 ? 1 : 0];
+  const uSide = p.team === 1 ? 1 : 0;
+  const uKit = uniOf(uSide);
+  const team = uKit.base;                       /* 원본 스프라이트 색 계열(blue/red) — 유니폼 리컬러의 바탕 */
   const feet = p.root.position;
   const A = project(feet, P0);
   if (!A.ok) return;
   const s = A.s;
-  const teamCol = p.team === 1 ? 'rgba(255,96,88,0.95)' : 'rgba(110,178,255,0.95)';
+  const teamCol = uKit.ui;
 
   /* 이동 속도(화면 기준) — 달리기 기울기·잔상에 사용 */
   const now = clock;
@@ -3444,8 +3661,8 @@ function drawPlayer(p, isSelected) {
   const tiltBall = clamp(ballDxS * 0.012, -0.055, 0.055) * (watching ? 1 : 0.4);
   const rot = (p.pose === 'dive' ? clamp(vScreen * 0.012, -0.10, 0.10) : clamp(vScreen * 0.020, -0.14, 0.14)) + tiltBall;
 
-  const im = sprImg(F.f, team);
-  if (!sprOk(im)) { drawSpriteFallback(p, A, teamCol); return; }
+  const im = sprUniformImg(F.f, uSide);
+  if (!im) { drawSpriteFallback(p, A, teamCol); return; }
   const hairNow = hairForPlayer(p, F.f, team);
 
   const breathe = (p.pose === 'idle' || p.pose === 'wait' || p.pose === 'ready') ? 1 + 0.007 * Math.sin(clock * 1.9 + (p.ph || 0)) : 1;
@@ -3464,7 +3681,7 @@ function drawPlayer(p, isSelected) {
   const st = p._fr || (p._fr = { cur: key, prev: key, t0: -9, prevH: hpx });
   if (st.cur !== key) { st.prev = st.cur; st.prevH = st.curH || hpx; st.cur = key; st.t0 = now; }
   st.curH = hpx;
-  const fadeDur = (key === 'spkH' || key === 'blkT') ? 0.06 : SPR_FADE; /* [패치5] 타격·블록 정점 프레임은 빠른 페이드 */
+  const fadeDur = (key === 'spkH' || key === 'blkT' || key === 'blkRise' || key === 'blkLand') ? 0.06 : SPR_FADE; /* [패치5] 타격·블록 정점 프레임은 빠른 페이드. v15: 블로킹 연결 모션도 즉시 전환 */
   const k = clamp((now - st.t0) / fadeDur, 0, 1);
 
   /* 빠른 이동 잔상 */
@@ -3475,8 +3692,8 @@ function drawPlayer(p, isSelected) {
   }
 
   if (st.prev !== st.cur && k < 1) {
-    const pim = sprImg(st.prev, team);
-    if (sprOk(pim)) blitSprite(pim, st.prev, A.x, A.y, st.prevH, { face, rot, sx: sxMul, alpha: 1 - k, hair: hairForPlayer(p, st.prev, team) });
+    const pim = sprUniformImg(st.prev, uSide);
+    if (pim) blitSprite(pim, st.prev, A.x, A.y, st.prevH, { face, rot, sx: sxMul, alpha: 1 - k, hair: hairForPlayer(p, st.prev, team) });
   }
   drawSpeedLines(p, A, s, hpx);
   blitSprite(im, F.f, A.x, A.y + dyOff, hpx, { face, rot, sx: sxMul, hair: hairNow, alpha: k < 1 ? 0.35 + 0.65 * k : 1 });
@@ -3514,13 +3731,14 @@ function drawPlayer(p, isSelected) {
     }
   }
 
-  /* 블로킹 — 손끝 섬광 */
-  if (p.pose === 'block' && p.poseT < 0.22 && J && J.handL && J.handR) {
+  /* 블로킹 — 손끝 섬광 (v15: 손이 가장 높이 올라간 정점 구간에 맞춰 터진다) */
+  const blkAir = (p.pose === 'block' && p.jumping) ? (2 * (p.jumpV || 3.55) / G) : 0;
+  if (blkAir && p.jumpT > blkAir * 0.26 && p.jumpT < blkAir * 0.62 && J && J.handL && J.handR) {
     const hl = project(J.handL, P1), hr = project(J.handR, P2);
     if (hl.ok && hr.ok) {
       const g = ctx.createRadialGradient((hl.x + hr.x) / 2, (hl.y + hr.y) / 2, 1,
         (hl.x + hr.x) / 2, (hl.y + hr.y) / 2, 0.9 * hl.s);
-      const a = 0.5 * (1 - p.poseT / 0.22);
+      const a = 0.5 * (1 - (p.jumpT - blkAir * 0.26) / (blkAir * 0.36));
       g.addColorStop(0, 'rgba(255,255,255,' + a.toFixed(2) + ')');
       g.addColorStop(1, 'rgba(200,240,255,0)');
       ctx.fillStyle = g;
@@ -5362,6 +5580,8 @@ function moveToward(p, tx, tz, speed, dt) {
 
 /* 히트 직후의 동작(스파이크·다이빙·블로킹)은 잠깐 유지한다 */
 function wakePose(p, name) {
+  if (p.pose === 'block_land' && p.poseT < 0.20 && name !== 'block_land') return;   /* v15 — 착지 반동 자세는 잠시 유지 */
+  if (p.jumping && p.pose === 'block') return;   /* v15 — 공중 블로킹 자세는 착지할 때까지 유지(타격 직후 리시브 플랜으로 바뀌어도 끊기지 않게) */
   const held = p.pose === 'spike' || p.pose === 'serve_hit' || p.pose === 'dive' || p.pose === 'receive' || p.pose === 'block' || p.pose === 'set';
   const fresh = p.hitT == null ? 99 : game.t - p.hitT;
   if (held && fresh < 0.28) return;
@@ -5407,6 +5627,7 @@ function updateTeam(side, dt) {
         if (game.t >= (plan.reactT || 0)) {
           tx = plan.rx == null ? plan.cx : plan.rx;
           tz = (plan.rz == null ? plan.cz : plan.rz) + 0.30 * courtSign(side); speed = pSpeed(p) * 1.10;
+          wakePose(p, 'dig_prep');                       /* v15 — 공을 향해 낮게 자세를 잡는 리시브 준비 */
         } else {
           tx = p.root.position.x; tz = p.root.position.z;   /* 반응 지연 — 제자리 */
         }
@@ -5449,8 +5670,13 @@ function updateTeam(side, dt) {
         } else {
           tx = p.root.position.x; tz = p.root.position.z;
         }
-        if (game.t >= bl.jumpAt && !p.jumping && side !== 0) startJump(p, 3.55);   /* 내 팀 블록은 직접 탭으로 뛴다 */
-        wakePose(p, p.jumping ? 'block' : 'ready');
+        /* v15 — 블로킹 3단 연결: 도약 직전 웅크림(block_prep) → 점프(block: blkRise→blkT→팔 뻗은 컷)
+           → 착지 반동(block_land). 상대 팀 블로커는 jumpAt 에 자동 도약, 내 팀은 직접 탭으로 뛴다. */
+        if (side !== 0 && game.t >= bl.jumpAt && !p.jumping) startJump(p, 3.55);   /* 내 팀 블록은 직접 탭으로 뛴다 */
+        const prepAt = side !== 0 ? bl.jumpAt - 0.20 : (plan.pressAt == null ? plan.T : plan.pressAt) - 0.34;
+        const prepEnd = side !== 0 ? bl.jumpAt + 0.02 : plan.T + 0.06;
+        if (p.jumping) wakePose(p, 'block');
+        else if (p.pose !== 'block_land') wakePose(p, (game.t >= prepAt && game.t < prepEnd) ? 'block_prep' : 'ready');
       } else if (Math.abs(p.homeZ) > 4.2) {
         // 후위: 공격 방향/블록 뒤 커버
         tx = clamp(ball.pos.x * 0.55 + p.homeX * 0.45, -4.2, 4.2);
@@ -5494,6 +5720,7 @@ function updateTeam(side, dt) {
       if (y <= 0) {
         p.jumping = false; p.y = 0; p.jumpT = 0;
         p._landT = clock;
+        if (p.pose === 'block') setPose(p, 'block_land');   /* v15 — 블로킹 착지 반동 자세로 연결 */
         dustPuff(p.root.position.x, 0.02, p.root.position.z, 5, 0.9, 0.55);
       }
       else p.y = y;
@@ -5515,8 +5742,24 @@ const POSE_MIN = { dive: 0.36, receive: 0.34, set: 0.32, spike: 0.32, serve_hit:
 const POSE_HOLD = { dive: 0.48, receive: 0.46, set: 0.44, spike: 0.44, serve_hit: 0.46 };
 /* 액션 자세를 기본 자세로 되돌린다 — 공이 죽었거나, 다음 단계로 넘어갔거나, 지속시간이 끝났을 때 */
 function recoverPose(p, side) {
-  if (p.pose === 'block') {                       /* 블로킹 — 점프 중에만 유지, 착지하면 바로 기립 */
-    if (!p.jumping && p.poseT >= 0.10) { setPose(p, 'ready'); return true; }
+  if (p.pose === 'block') {                       /* 블로킹 — 점프 중에만 유지, 착지하면 착지 반동 자세로 */
+    if (!p.jumping && p.poseT >= 0.10) { setPose(p, 'block_land'); return true; }
+    return false;
+  }
+  if (p.pose === 'block_land') {                  /* v15 — 착지 반동 0.20초 뒤 준비 자세 */
+    if (p.poseT >= 0.20) { setPose(p, 'ready'); return true; }
+    return false;
+  }
+  if (p.pose === 'block_prep') {                  /* v15 — 도약 전 웅크림: 블로킹 상황이 끝나면 준비 자세로 */
+    const dead = !ball.live || game.phase === 'point_wait' || game.phase === 'gameover';
+    const mine = !!(game.plan && game.plan.side !== side && game.plan.kind === 'attack' && ball.live);
+    if (dead || (!mine && p.poseT >= 0.15)) { setPose(p, 'ready'); return true; }
+    return false;
+  }
+  if (p.pose === 'dig_prep') {                    /* v15 — 리시브 준비: 리시브 차례가 아니거나 공이 죽으면 준비 자세로 */
+    const dead = !ball.live || game.phase === 'point_wait' || game.phase === 'gameover';
+    const mine = !!(game.plan && game.plan.side === side && game.plan.pid === p.id && game.plan.kind === 'receive');
+    if (dead || (!mine && p.poseT >= 0.12)) { setPose(p, 'ready'); return true; }
     return false;
   }
   if (p.pose === 'approach') {                    /* 도움닫기 — 내 공격 차례에만 유지 */
@@ -6217,6 +6460,11 @@ function renderTeamCard(){
   let h = `<div class="tstate"><span>⚡ SP <b>${Team.sp}</b></span><span>🪙 코인 <b>${Team.coins}</b></span><span>🎟️ <b>${Team.tickets}</b></span><span>🏆 <b>${Game.trophy}</b></span></div>`;
   h += `<div class="ttabs"><button class="on" data-tab="roster">라인업 · 강화</button><button data-tab="deck">캐릭터 도감 <i>${PLAYERS.length}</i></button></div>`;
 
+  /* v15 — 유니폼 6종 (A팀 = 나, B팀 = 상대) */
+  const uniRow = (sd) => `<div class="unirow"><span class="unilab">${sd === 0 ? 'A팀 <small>(나)</small>' : 'B팀 <small>(상대)</small>'}</span>` +
+    UNIFORMS.map(u => `<button class="unibtn ${teamUniform[sd] === u.id ? 'on' : ''}" data-uni="${sd}:${u.id}"><i style="background:linear-gradient(135deg,${u.col} 0 52%,${u.col2} 52% 100%)"></i>${u.short || u.ko}</button>`).join('') + `</div>`;
+  h += `<div class="sect"><h3>유니폼 <small>6종 — 고르면 코트 위 선수 복장이 바로 바뀝니다</small></h3>${uniRow(0)}${uniRow(1)}<div class="mnote">A팀·B팀은 서로 다른 색이 보기 좋습니다. 선택은 바로 저장됩니다.<br>골드 = 블랙·골드 · 실버 = 화이트·실버<br>민트 = 에메랄드·민트 · 라벤더 = 퍼플·라벤더</div></div>`;
+
   h += `<div class="sect"><h3>주전 라인업 <small>자리 선택 → 벤치·도감 선수로 교체</small></h3><div class="roster">`;
   for (let i=0;i<6;i++){
     const id = Team.lineup[i];
@@ -6374,6 +6622,12 @@ document.getElementById('teamBody').addEventListener('click', (e)=>{
   if (!b || b.disabled) return;
   tone(520, 'sine', 0.04, 0.06);
   if (b.dataset.tab){ selectTab(b.dataset.tab); return; }
+  if (b.dataset.uni){
+    const pr = b.dataset.uni.split(':');
+    setTeamUniform(+pr[0], pr[1]);
+    renderTeamCard();
+    return;
+  }
   if (b.dataset.filter){ Team.deckFilter = b.dataset.filter; renderTeamCard(); return; }
   if (b.dataset.deckpick){
     Team.deckSel = b.dataset.deckpick; renderTeamCard();
@@ -6904,13 +7158,14 @@ function drawReflection(p) {
   const h = st.curH || 1.7 * A.s;
   if (h < 30) return;
   const meta = SPR_MAN[st.cur];
-  const team = SPR_TEAM[p.team === 1 ? 1 : 0];
-  const im = sprImg(st.cur, team);
-  if (!meta || !sprOk(im)) return;
+  const uSide = p.team === 1 ? 1 : 0;
+  const team = uniOf(uSide).base;
+  const im = sprUniformImg(st.cur, uSide);
+  if (!meta || !im) return;
   const air = clamp(p.y / 1.7, 0, 1);
   const alpha = 0.13 * (1 - air * 0.72);
   if (alpha < 0.02) return;
-  const ar = (p.team === 1 && meta.w2) ? (meta.w2 / meta.h2) : (meta.w / meta.h);
+  const ar = (team === 'red' && meta.w2) ? (meta.w2 / meta.h2) : (meta.w / meta.h);
   const w = h * ar;
   ctx.save();
   ctx.beginPath();
@@ -7156,7 +7411,7 @@ function cutin(p, kind) {
   const red = p.team === 1;
   const sp = p.pid ? pidSprite(p.pid) : null;
   const info = p.pid ? pInfo(p.pid) : null;
-  el.style.setProperty('--ci', red ? '#ff8074' : '#4fd2ff');
+  el.style.setProperty('--ci', uniOf(red ? 1 : 0).ui);
   const ph = document.getElementById('ciPh');
   if (ph) ph.setAttribute('style', sp ? sp.style : '');
   const set = (id, txt) => { const d = document.getElementById(id); if (d) d.textContent = txt; };
@@ -7165,7 +7420,7 @@ function cutin(p, kind) {
   set('ciNm', p.name || '');
   set('ciNum', '#' + ((p.style && p.style.number) || (p.id + 1)));
   set('ciPos', (info && info.posKo) || ROLE_KO[p.role] || '선수');
-  set('ciTeam', red ? 'RED' : 'BLUE');
+  set('ciTeam', uniOf(red ? 1 : 0).en);
   el.classList.remove('on');
   void el.offsetWidth;                     /* 애니메이션 재시작 */
   el.classList.add('on');
@@ -7226,6 +7481,7 @@ function loop(now) {
 }
 
 /* ---------------- 시작 ---------------- */
+applyUniformUI();
 updateModeChip();
 syncTacticUI();
 startMatch();
@@ -7246,7 +7502,53 @@ window.SPIKE_DEBUG = {
   spr: () => ({ total: SPR_TOTAL, loaded: SPR_LOADED,
     missing: Object.keys(SPR_IMG).filter((k) => !sprOk(SPR_IMG[k])),
     faces: [...blue, ...red].map((p) => (p._back ? 'B' : 'F')).join('') }),
-  rev: 'v14-cine-impact-peak',
+  rev: 'v15-uniform6-blkmotion',
+  uniforms: () => ({ list: UNIFORMS.map(u => u.id), ko: UNIFORMS.map(u => u.ko), team: teamUniform.slice(),
+    recolored: UNI_CV_N, cached: Object.keys(UNI_CV), fail: UNI_FAIL }),
+  setUniform: (side, id) => (setTeamUniform(side | 0, id) ? teamUniform.slice() : null),
+  uniImgData: (frame, side) => {
+    const cv = sprUniformImg(frame, side);
+    if (!cv) return null;
+    if (cv.toDataURL) return cv.toDataURL('image/png');
+    const c = document.createElement('canvas'); c.width = cv.naturalWidth; c.height = cv.naturalHeight;
+    c.getContext('2d').drawImage(cv, 0, 0); return c.toDataURL('image/png');
+  },
+  /* 검수용: 프레임×유니폼 비교판을 화면에 그린다. cells:[{f,side,label,hairPal}] */
+  lab: (cells, cols) => {
+    let cv = document.getElementById('unilab');
+    if (cv) cv.remove();
+    cv = document.createElement('canvas'); cv.id = 'unilab';
+    const CW = 240, CH = 340;
+    cols = cols || cells.length;
+    const rows = Math.ceil(cells.length / cols);
+    cv.width = CW * cols; cv.height = CH * rows;
+    cv.style.cssText = 'position:fixed;left:0;top:0;z-index:99999;background:#0e1c2e';
+    document.body.appendChild(cv);
+    const c2 = cv.getContext('2d');
+    c2.fillStyle = '#0e1c2e'; c2.fillRect(0, 0, cv.width, cv.height);
+    c2.textBaseline = 'top';
+    cells.forEach((cell, i) => {
+      const sd = cell.side || 0;
+      if (cell.uni) setTeamUniform(sd, cell.uni);
+      const im = sprUniformImg(cell.f, sd);
+      const meta = SPR_MAN[cell.f];
+      const x0 = (i % cols) * CW, y0 = Math.floor(i / cols) * CH;
+      if (im && meta) {
+        const base = uniOf(sd).base;
+        const ar = (base === 'red' && meta.w2) ? (meta.w2 / meta.h2) : (meta.w / meta.h);
+        const hh = Math.min(CH - 46, 286), ww = hh * ar;
+        const dx = x0 + (CW - ww) / 2, dy = y0 + CH - 10 - hh;
+        c2.drawImage(im, dx, dy, ww, hh);
+        if (cell.hairPal != null) {
+          const hp = hairPatch(cell.hairPal, cell.f, base);
+          if (hp) c2.drawImage(hp.canvas, dx + hp.nx * ww, dy + hp.ny * hh, hp.nw * ww, hp.nh * hh);
+        }
+      }
+      c2.fillStyle = '#ffe08a'; c2.font = '700 13px system-ui,sans-serif';
+      c2.fillText(cell.label || cell.f, x0 + 8, y0 + 8);
+    });
+    return { w: cv.width, h: cv.height, cells: cells.length };
+  },
   engine: 'canvas2d',
   aim: () => ({ lane: DIRSTATE.lane, depth: DIRSTATE.depth, ko: courseKo(),
     serve: dirAimPoint(0, 'serve'), receive: dirAimPoint(0, 'receive') }),
